@@ -1,0 +1,5 @@
+# Toolchain versions for this project. Run `rokit install` in this folder.
+[tools]
+rojo = "rojo-rbx/rojo@7.6.1"
+wally = "upliftgames/wally@0.3.2"
+lune = "lune-org/lune@0.10.4"
