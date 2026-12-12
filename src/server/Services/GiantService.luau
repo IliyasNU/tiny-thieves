@@ -14,6 +14,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local NoiseService = require(script.Parent.NoiseService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
+local AntiCheatService = require(script.Parent.AntiCheatService)
+local MonetizationService = require(script.Parent.MonetizationService)
 
 type GiantState = "Sleeping" | "Stirring" | "Waking" | "Chasing" | "Returning"
 
@@ -29,6 +31,8 @@ local root: BasePart? = nil
 local walkTrack: AnimationTrack? = nil
 local bed: BasePart? = nil
 local state: GiantState = "Sleeping"
+-- Set by the Sleeping Potion product: ends the current chase and skips the walk back.
+local sleepRequested = false
 
 local function setState(newState: GiantState)
 	state = newState
@@ -211,10 +215,9 @@ end
 
 local function catchPlayer(player: Player)
 	local lost = PlayerStateService:TakeBag(player)
-	local character = player.Character
 	local target = hideoutCFrame()
-	if character and target then
-		character:PivotTo(target)
+	if target then
+		AntiCheatService:TeleportTo(player, target)
 	end
 	player:SetAttribute("TimesCaught", (player:GetAttribute("TimesCaught") or 0) + 1)
 	if #lost > 0 then
@@ -256,7 +259,7 @@ local function chase()
 
 	local started = os.clock()
 	local lastTargetSeen = os.clock()
-	while os.clock() - started < Config.Giant.ChaseDuration do
+	while os.clock() - started < Config.Giant.ChaseDuration and not sleepRequested do
 		local target = pickTarget()
 		local targetRoot = target and playerRoot(target)
 		if targetRoot then
@@ -271,21 +274,35 @@ local function chase()
 end
 
 local function returnToBed()
-	setState("Returning")
 	local h = humanoid :: Humanoid
 	local r = root :: BasePart
-	local goal = standCFrame()
-	h:MoveTo(goal.Position)
-	local started = os.clock()
-	while horizontalDistance(r.Position, goal.Position) > 6 and os.clock() - started < 15 do
-		tryCatch()
-		task.wait(0.25)
+	if not sleepRequested then
+		setState("Returning")
+		local goal = standCFrame()
+		h:MoveTo(goal.Position)
+		local started = os.clock()
+		while horizontalDistance(r.Position, goal.Position) > 6 and os.clock() - started < 15 and not sleepRequested do
+			tryCatch()
+			task.wait(0.25)
+		end
 	end
 	h:MoveTo(r.Position)
 	lieDown()
-	NoiseService:Reset(Config.Giant.NoiseAfterSleep)
+	NoiseService:Reset(if sleepRequested then 0 else Config.Giant.NoiseAfterSleep)
+	sleepRequested = false
 	setState("Sleeping")
 	PlayerStateService:NotifyAll("The giant fell back asleep... zzz", "good")
+end
+
+-- Sleeping Potion: true if it had an effect worth charging for (always, for now).
+local function forceSleep(): boolean
+	if state == "Sleeping" or state == "Stirring" then
+		NoiseService:Reset(0)
+		setState("Sleeping")
+	else
+		sleepRequested = true
+	end
+	return true
 end
 
 local function wakeUp()
@@ -293,7 +310,9 @@ local function wakeUp()
 	PlayerStateService:NotifyAll("THE GIANT IS WAKING UP! RUN TO THE HOLE!", "bad")
 	standUp()
 	task.wait(Config.Giant.WakeUpTime)
-	chase()
+	if not sleepRequested then
+		chase()
+	end
 	returnToBed()
 end
 
@@ -305,6 +324,7 @@ function GiantService:Init()
 	setupCollisionGroups()
 	setState("Sleeping")
 	NoiseService:SetListener(headPosition)
+	MonetizationService:SetSleepHandler(forceSleep)
 end
 
 function GiantService:Start()

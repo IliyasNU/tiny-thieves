@@ -1,6 +1,6 @@
 --!strict
 -- HUD: giant noise meter + state banner, cash/bag panel, sneak/shop buttons,
--- notifications, and danger effects (red vignette + camera shake) while the giant hunts.
+-- notifications, tutorial hint, and danger effects (red vignette + camera shake) while the giant hunts.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -73,12 +73,14 @@ local function buildMeter(screen: ScreenGui)
 end
 
 local function buildStatsPanel(screen: ScreenGui)
-	local panel = Ui.Frame(screen, UDim2.fromOffset(240, 96), UDim2.new(0, 12, 1, -12), Vector2.new(0, 1))
+	local panel = Ui.Frame(screen, UDim2.fromOffset(240, 120), UDim2.new(0, 12, 1, -12), Vector2.new(0, 1))
 	local cash = Ui.Label(panel, "", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(12, 6), 26)
 	cash.TextColor3 = Ui.Colors.Good
 	local bag = Ui.Label(panel, "", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(12, 38), 18)
 	local status = Ui.Label(panel, "", UDim2.new(1, -20, 0, 22), UDim2.fromOffset(12, 64), 15)
 	status.TextColor3 = Ui.Colors.Muted
+	local progress = Ui.Label(panel, "", UDim2.new(1, -20, 0, 22), UDim2.fromOffset(12, 90), 15)
+	progress.TextColor3 = Ui.Colors.Accent
 
 	local function update()
 		cash.Text = "$" .. numberAttribute(player, "Cash")
@@ -93,6 +95,16 @@ local function buildStatsPanel(screen: ScreenGui)
 		else
 			status.Text = "Running (LOUD) - press C to sneak"
 		end
+		local indexTotal = numberAttribute(player, "IndexTotal")
+		local streak = numberAttribute(player, "DailyStreak")
+		local parts: { string } = {}
+		if indexTotal > 0 then
+			table.insert(parts, "Index " .. numberAttribute(player, "IndexCount") .. "/" .. indexTotal)
+		end
+		if streak > 0 then
+			table.insert(parts, "Day " .. streak .. " streak")
+		end
+		progress.Text = table.concat(parts, "  |  ")
 	end
 	player.AttributeChanged:Connect(update)
 	update()
@@ -191,12 +203,31 @@ local function buildDangerEffects(screen: ScreenGui)
 	end)
 end
 
+local function buildTutorialHint(screen: ScreenGui)
+	local holder = Ui.Frame(screen, UDim2.fromOffset(420, 44), UDim2.new(0.5, 0, 1, -100), Vector2.new(0.5, 1))
+	holder.BackgroundColor3 = Ui.Colors.Accent
+	holder.BackgroundTransparency = 0.2
+	local label = Ui.Label(holder, "", UDim2.new(1, -16, 1, 0), UDim2.fromOffset(8, 0), 18)
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextWrapped = true
+
+	local function update()
+		local hint = player:GetAttribute("TutorialHint")
+		local text = if type(hint) == "string" then hint else ""
+		label.Text = text
+		holder.Visible = text ~= ""
+	end
+	player:GetAttributeChangedSignal("TutorialHint"):Connect(update)
+	update()
+end
+
 function HudController.Start(screen: ScreenGui, callbacks: Callbacks)
 	buildDangerEffects(screen)
 	buildMeter(screen)
 	buildStatsPanel(screen)
 	buildButtons(screen, callbacks)
 	buildNotifications(screen)
+	buildTutorialHint(screen)
 end
 
 return HudController

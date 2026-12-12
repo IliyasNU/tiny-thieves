@@ -8,6 +8,8 @@ local Players = game:GetService("Players")
 local DataService = require(script.Parent.DataService)
 local MonetizationService = require(script.Parent.MonetizationService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
+local OnboardingService = require(script.Parent.OnboardingService)
+local Analytics = require(script.Parent.Parent.Util.Analytics)
 
 local HideoutService = {}
 
@@ -43,6 +45,8 @@ local function deposit(player: Player)
 	data.TotalStolen += value
 	PlayerStateService:Refresh(player)
 	PlayerStateService:Notify(player, "Sold " .. #items .. " loot for $" .. earned .. "!", "good")
+	Analytics.Source(player, earned, data.Cash, "Gameplay", "SellLoot")
+	OnboardingService:Complete(player, "Sell")
 end
 
 function HideoutService:IsInHideout(player: Player): boolean
@@ -60,9 +64,12 @@ function HideoutService:Start()
 			local character = player.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local inside = root ~= nil and inAnyHideout(root.Position)
+			local wasInside = HideoutService:IsInHideout(player)
 			PlayerStateService:SetInHideout(player, inside)
 			if inside then
 				deposit(player)
+			elseif wasInside and root ~= nil then
+				OnboardingService:Complete(player, "LeaveHideout")
 			end
 		end
 	end

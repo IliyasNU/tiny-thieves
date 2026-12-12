@@ -7,11 +7,11 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local DataService = require(script.Parent.DataService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
+local OnboardingService = require(script.Parent.OnboardingService)
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
+local Analytics = require(script.Parent.Parent.Util.Analytics)
 
 local ShopService = {}
-
-local lastRequest: { [Player]: number } = {}
-local MIN_SECONDS_BETWEEN_REQUESTS = 0.2
 
 local function buy(player: Player, upgradeId: string)
 	local def = Config.GetUpgrade(upgradeId)
@@ -32,23 +32,20 @@ local function buy(player: Player, upgradeId: string)
 	data.Cash -= cost
 	data.Upgrades[upgradeId] = level + 1
 	PlayerStateService:Refresh(player)
+	Analytics.Sink(player, cost, data.Cash, "Shop", upgradeId .. "_" .. (level + 1))
+	OnboardingService:Complete(player, "Upgrade")
 	PlayerStateService:Notify(player, def.DisplayName .. " upgraded to level " .. (level + 1) .. "!", "good")
 end
 
 function ShopService:Start()
+	local limit = Config.RemoteLimits.BuyUpgrade
+	local limiter = RateLimiter.new(limit.PerSecond, limit.Burst)
 	Net.Get(Net.Names.BuyUpgrade).OnServerEvent:Connect(function(player, upgradeId)
-		if type(upgradeId) ~= "string" then
+		-- Intent only: the id is checked against Config, the price and cash come from the server.
+		if type(upgradeId) ~= "string" or #upgradeId > 32 or not limiter.Allow(player) then
 			return
 		end
-		local now = os.clock()
-		if now - (lastRequest[player] or 0) < MIN_SECONDS_BETWEEN_REQUESTS then
-			return
-		end
-		lastRequest[player] = now
 		buy(player, upgradeId)
-	end)
-	game:GetService("Players").PlayerRemoving:Connect(function(player)
-		lastRequest[player] = nil
 	end)
 end
 

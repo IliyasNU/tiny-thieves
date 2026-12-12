@@ -107,8 +107,57 @@ Config.Monetization = {
 	Products = {
 		-- [productId] = cash granted
 		CashPacks = {} :: { [number]: number },
+		-- Puts the giant straight back to sleep for the whole server.
+		SleepPotion = 0,
 	},
 	DoubleCashMultiplier = 2,
+}
+
+-- Server-side cheat checks. Tuned to be forgiving: a false positive only pulls the player back
+-- a few studs, and kicks need many strikes in a short window.
+Config.AntiCheat = {
+	CheckInterval = 0.5, -- seconds between speed/fly checks per player
+	SpeedTolerance = 1.4, -- multiplier on the fastest legal walk speed
+	DistanceSlack = 8, -- extra studs allowed per check (lag, physics jitter)
+	MaxRiseAboveGround = 14, -- studs above the last floor height (a normal jump is ~7)
+	SolidCheckRadius = 0.4, -- root inside an anchored, collidable part = noclip
+	StrikeWindow = 60, -- seconds
+	StrikesToKick = 12, -- strikes inside StrikeWindow before a kick (never kicks in Studio)
+	TeleportGrace = 1.5, -- seconds of no checks after a server teleport or respawn
+	PickupHoldTolerance = 0.25, -- seconds a hold may be shorter than HoldDuration (ping jitter)
+	PickupDistanceSlack = 5, -- studs beyond the prompt's MaxActivationDistance
+	MinSecondsBetweenPickups = 0.3,
+}
+
+-- Token buckets for client -> server remotes: [remote] = { per second, burst }.
+Config.RemoteLimits = {
+	SetSneak = { PerSecond = 4, Burst = 6 },
+	BuyUpgrade = { PerSecond = 4, Burst = 6 },
+}
+
+-- Daily login reward. Day 1, day 2, ...; after the last entry the last value repeats.
+-- Missing a UTC day resets the streak to day 1.
+Config.Daily = {
+	Rewards = { 25, 40, 60, 90, 130, 180, 300 },
+	NotifyDelay = 5, -- seconds after load, so the client HUD is listening
+}
+
+-- Loot index: the first time a player steals each kind of loot they get this bonus
+-- (multiplied by the item's value), paid straight to cash.
+Config.Index = {
+	FirstFindBonusMultiplier = 1,
+}
+
+-- First-session tutorial. Steps complete in order; each one is logged as an onboarding
+-- funnel step in Creator Analytics. Hints are player-facing (English).
+Config.Onboarding = {
+	Steps = {
+		{ Id = "Sneak", Hint = "Press C (or the Sneak button) to sneak. Sneaking is quiet!" },
+		{ Id = "LeaveHideout", Hint = "Sneak out of the mouse hole into the giant's bedroom." },
+		{ Id = "Steal", Hint = "Find shiny loot and hold E to steal it." },
+		{ Id = "Sell", Hint = "Bring your loot back to the mouse hole to sell it." },
+		{ Id = "Upgrade", Hint = "Open the Shop and buy your first upgrade." },
+	},
 }
 
 function Config.GetUpgrade(id: string): UpgradeDef?
