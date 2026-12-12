@@ -9,6 +9,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
 local DataService = require(script.Parent.DataService)
+local OnboardingService = require(script.Parent.OnboardingService)
+local RateLimiter = require(script.Parent.Parent.Util.RateLimiter)
 
 export type BagItem = { Id: string, Value: number, Weight: number }
 
@@ -187,14 +189,22 @@ function PlayerStateService:Start()
 		self:Refresh(player)
 	end)
 
+	local sneakLimit = Config.RemoteLimits.SetSneak
+	local sneakLimiter = RateLimiter.new(sneakLimit.PerSecond, sneakLimit.Burst)
 	Net.Get(Net.Names.SetSneak).OnServerEvent:Connect(function(player, sneaking)
 		local state = states[player]
-		if not state or type(sneaking) ~= "boolean" then
+		if not state or type(sneaking) ~= "boolean" or not sneakLimiter.Allow(player) then
+			return
+		end
+		if state.Sneaking == sneaking then
 			return
 		end
 		state.Sneaking = sneaking
 		player:SetAttribute("Sneaking", sneaking)
 		self:ApplyWalkSpeed(player)
+		if sneaking then
+			OnboardingService:Complete(player, "Sneak")
+		end
 	end)
 end
 

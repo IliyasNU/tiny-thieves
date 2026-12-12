@@ -7,8 +7,12 @@ local Services = script:WaitForChild("Services")
 local order = {
 	"MapBootstrap", -- builds a grey-box test map if the place has none
 	"DataService",
+	"OnboardingService", -- tutorial steps; needs only DataService
 	"PlayerStateService",
+	"AntiCheatService", -- movement checks; other services report to it
 	"MonetizationService",
+	"DailyRewardService",
+	"IndexService",
 	"NoiseService",
 	"GiantService",
 	"LootService",

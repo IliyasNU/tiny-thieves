@@ -17,7 +17,8 @@ Design doc: `docs/GDD.md` (Russian).
 
 ```
 src/shared  -> ReplicatedStorage.Shared   Config (all tunables), Net (remote names)
-src/server  -> ServerScriptService.Server init.server.luau boots Services/* in order
+src/server  -> ServerScriptService.Server init.server.luau boots Services/* in order;
+                                          Util/ holds helpers (RateLimiter, Analytics), not services
 src/client  -> StarterPlayerScripts.Client init.client.luau builds HUD + controllers
 docs/       -> design docs
 ```
@@ -27,9 +28,13 @@ Server services (each a ModuleScript with optional `:Init()` then `:Start()`):
 | Service | Owns |
 | --- | --- |
 | MapBootstrap | Builds a grey-box map if no part is tagged `Hideout` |
-| DataService | DataStore load/save of `PlayerData` (cash, upgrades, purchases) |
+| DataService | DataStore load/save of `PlayerData` (cash, upgrades, purchases, streak, index, tutorial) |
+| OnboardingService | First-session tutorial steps, `TutorialHint` attribute, onboarding funnel analytics |
 | PlayerStateService | Runtime bag/sneak/hideout state; mirrors to Player attributes; notifications |
-| MonetizationService | Gamepasses, ProcessReceipt (idempotent via ProcessedPurchases) |
+| AntiCheatService | Movement checks (noclip, speed/teleport, fly) with rubber-banding; `:Flag`, `:TeleportTo` |
+| MonetizationService | Gamepasses, ProcessReceipt (idempotent via ProcessedPurchases), Sleeping Potion |
+| DailyRewardService | Automatic daily login reward with a streak |
+| IndexService | Loot collection book: first steal of each loot kind pays a bonus |
 | NoiseService | Server-side noise from real velocity/jumps/falls; workspace `GiantNoise` |
 | GiantService | Giant NPC state machine; workspace `GiantState` |
 | LootService | Spawns loot on `LootSpawn` parts, ProximityPrompt pickup |
@@ -49,11 +54,18 @@ Server services (each a ModuleScript with optional `:Init()` then `:Start()`):
 1. Server is authoritative. Never trust client values: remotes carry intent only
    (`SetSneak(bool)`, `BuyUpgrade(id)`); validate types, rate-limit, check state.
 2. Replicate state with attributes, not extra remotes:
-   - Player: `Cash`, `BagWeight`, `BagCapacity`, `BagValue`, `Sneaking`, `InHideout`, `Upgrade_<Id>`, `DoubleCash`, `TimesCaught`
+   - Player: `Cash`, `BagWeight`, `BagCapacity`, `BagValue`, `Sneaking`, `InHideout`, `Upgrade_<Id>`, `DoubleCash`, `TimesCaught`,
+     `TutorialHint`, `DailyStreak`, `IndexCount`, `IndexTotal`
    - workspace: `GiantNoise`, `GiantState`
 3. All numbers live in `src/shared/Config.luau`. No magic numbers in services.
 4. New remotes: add the name to `Net.Names`, create with `Net.Get` on the server.
 5. Services must not require each other in cycles. Current order is in `src/server/init.server.luau`.
+   A service that must call one loaded later registers a callback instead
+   (e.g. GiantService gives MonetizationService its sleep handler).
+9. Anti-cheat: rate-limit every client remote with `Util/RateLimiter` (limits in `Config.RemoteLimits`).
+   Move characters on the server only with `AntiCheatService:TeleportTo`, otherwise the movement
+   checks pull them back. Report suspicious actions with `AntiCheatService:Flag(player, reason)`.
+10. Log economy changes with `Util/Analytics` (Source for cash in, Sink for cash out).
 6. Use only real Roblox APIs. If unsure an API exists, check https://create.roblox.com/docs
    (or ask the Studio MCP to run a snippet) instead of guessing.
 7. Player-facing text is English (global audience). Code comments in English.
@@ -81,11 +93,18 @@ stylua src
 - At 100 the giant stands up, chases the loudest player, catch empties the bag and sends them home.
 - Entering the hideout sells loot; cash updates; shop upgrades apply (walk speed, bag size).
 - Rejoin keeps cash and upgrades (needs "Enable Studio Access to API Services").
+- New player: the blue tutorial hint walks through sneak → leave hole → steal → sell → upgrade, then hides.
+- First steal of each loot kind shows "New in your Index" and pays a bonus; HUD shows Index x/6.
+- Daily reward toast appears ~5 s after joining; HUD shows the streak.
+- Anti-cheat: a client-side speed or teleport script (Studio command bar on the client) gets pulled
+  back and Output shows `[AntiCheat]` warnings; normal running, jumping off the table and getting
+  caught by the giant must produce none.
 
 ## Known gaps / next tasks
 
 - Swap DataService internals for ProfileStore (session locking) before public launch.
 - Sounds (snoring, footsteps, stomp) and giant wake animation.
 - Rewarded Video ad for a temporary 2x cash.
+- Shop buttons for the Sleeping Potion and cash packs (product IDs in Config first).
 - Co-op heavy items that need two players to carry.
 - Weekly event ("Midnight Snack": more cookies, angrier giant).

@@ -8,11 +8,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DataService = require(script.Parent.DataService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
+local Analytics = require(script.Parent.Parent.Util.Analytics)
 
 local MonetizationService = {}
 
 local ownsDoubleCash: { [Player]: boolean } = {}
 local MAX_REMEMBERED_PURCHASES = 50
+-- Set by GiantService (it loads after this service, so it registers itself).
+local sleepHandler: (() -> boolean)? = nil
+
+function MonetizationService:SetSleepHandler(handler: () -> boolean)
+	sleepHandler = handler
+end
 
 local function checkPasses(player: Player)
 	local passId = Config.Monetization.Gamepasses.DoubleCash
@@ -48,20 +55,37 @@ local function processReceipt(receipt): Enum.ProductPurchaseDecision
 		return Enum.ProductPurchaseDecision.PurchaseGranted -- already granted earlier
 	end
 
-	local cash = Config.Monetization.Products.CashPacks[receipt.ProductId]
-	if not cash then
+	local products = Config.Monetization.Products
+	local cash = products.CashPacks[receipt.ProductId]
+	local isPotion = products.SleepPotion ~= 0 and receipt.ProductId == products.SleepPotion
+	if not cash and not isPotion then
 		warn("[Monetization] unknown product", receipt.ProductId)
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 
-	data.Cash += cash
+	if cash then
+		data.Cash += cash
+		Analytics.Source(player, cash, data.Cash, "IAP", "CashPack_" .. receipt.ProductId)
+		PlayerStateService:Notify(player, "+" .. cash .. " cash! Thanks for the support!", "good")
+	else
+		local handler = sleepHandler
+		if not handler or not handler() then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		PlayerStateService:NotifyAll(player.DisplayName .. " used a Sleeping Potion! The giant is out cold.", "good")
+		Analytics.Custom(player, "SleepPotionUsed")
+	end
+
 	table.insert(data.ProcessedPurchases, purchaseId)
 	while #data.ProcessedPurchases > MAX_REMEMBERED_PURCHASES do
 		table.remove(data.ProcessedPurchases, 1)
 	end
-	DataService:Save(player)
 	PlayerStateService:Refresh(player)
-	PlayerStateService:Notify(player, "+" .. cash .. " cash! Thanks for the support!", "good")
+	-- Only confirm once the purchase is saved. If the save fails, Roblox retries the receipt
+	-- later; the purchase id is already in the cache, so the retry won't grant it twice.
+	if DataService:IsPersistent() and not DataService:Save(player) then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
 	return Enum.ProductPurchaseDecision.PurchaseGranted
 end
 

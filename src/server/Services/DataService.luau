@@ -15,6 +15,10 @@ export type PlayerData = {
 	TotalStolen: number,
 	Upgrades: { [string]: number }, -- upgradeId -> level (1 = base)
 	ProcessedPurchases: { string }, -- recent ProcessReceipt purchase ids, newest last
+	DailyStreak: number, -- consecutive UTC days with a login, 0 = never claimed
+	LastDailyDay: number, -- UTC day number (os.time() // 86400) of the last daily reward
+	Collected: { [string]: boolean }, -- lootId -> stolen at least once (the Index)
+	OnboardingStep: number, -- tutorial steps completed (see Config.Onboarding.Steps)
 }
 
 local DataService = {}
@@ -37,6 +41,10 @@ local function defaultData(): PlayerData
 		TotalStolen = 0,
 		Upgrades = upgrades,
 		ProcessedPurchases = {},
+		DailyStreak = 0,
+		LastDailyDay = 0,
+		Collected = {},
+		OnboardingStep = 0,
 	}
 end
 
@@ -59,6 +67,25 @@ local function reconcile(raw: any): PlayerData
 				data.Upgrades[id] = math.clamp(math.floor(level), 1, #def.Values)
 			end
 		end
+	end
+	if type(raw.DailyStreak) == "number" then
+		data.DailyStreak = math.max(0, math.floor(raw.DailyStreak))
+	end
+	if type(raw.LastDailyDay) == "number" then
+		data.LastDailyDay = math.floor(raw.LastDailyDay)
+	end
+	if type(raw.Collected) == "table" then
+		for id, found in raw.Collected do
+			if type(id) == "string" and found == true and Config.GetLoot(id) then
+				data.Collected[id] = true
+			end
+		end
+	end
+	if type(raw.OnboardingStep) == "number" then
+		data.OnboardingStep = math.clamp(math.floor(raw.OnboardingStep), 0, #Config.Onboarding.Steps)
+	elseif data.TotalStolen > 0 then
+		-- Saved before the tutorial existed: this player already knows the game.
+		data.OnboardingStep = #Config.Onboarding.Steps
 	end
 	if type(raw.ProcessedPurchases) == "table" then
 		for _, id in raw.ProcessedPurchases do
@@ -105,16 +132,18 @@ local function load(player: Player)
 	end
 
 	if not player.Parent then
-		return -- left while loading
+		unsafe[player] = nil -- left while loading; PlayerRemoving already ran
+		return
 	end
 	cache[player] = data
 	loadedSignal:Fire(player, data)
 end
 
-local function save(player: Player)
+-- Returns true when the data is safely in the DataStore.
+local function save(player: Player): boolean
 	local data = cache[player]
 	if not data or not store or unsafe[player] then
-		return
+		return false
 	end
 	local ok, err = withRetries(function()
 		return (store :: DataStore):UpdateAsync(key(player), function()
@@ -124,18 +153,24 @@ local function save(player: Player)
 	if not ok then
 		warn("[DataService] save failed for", player.Name, err)
 	end
+	return ok
 end
 
 function DataService:Get(player: Player): PlayerData?
 	return cache[player]
 end
 
+-- False when DataStores are unavailable (Studio without API access): nothing is saved.
+function DataService:IsPersistent(): boolean
+	return store ~= nil
+end
+
 function DataService:IsLoaded(player: Player): boolean
 	return cache[player] ~= nil
 end
 
-function DataService:Save(player: Player)
-	save(player)
+function DataService:Save(player: Player): boolean
+	return save(player)
 end
 
 function DataService:Init()
